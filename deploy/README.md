@@ -23,6 +23,14 @@ systemctl enable --now latch
 curl -fsS http://127.0.0.1:8080/healthz
 ```
 
+Check `/status` for `mode: live`, `stream.connected: true` and a stable `dial_errors` count. A successful health check alone does not test the provider. If REST works but socket dials time out, check DNS and TLS separately:
+
+```sh
+curl -sS -o /dev/null -w 'DNS=%{time_namelookup} TLS=%{time_appconnect}\n' https://ws.twelvedata.com/
+```
+
+A failed first resolver can add five seconds to every new connection. The socket handshake allows ten seconds including DNS, but live history has a much shorter deadline. On a host with a broken resolver, put the healthy, approved nameservers in `/etc/latch/resolv.conf` (mode `0644`) and use `systemctl edit latch` to set `BindReadOnlyPaths=/etc/latch/resolv.conf:/etc/resolv.conf` under `[Service]`. Restart Latch and verify from its mount namespace with `nsenter -t "$(systemctl show latch -p MainPID --value)" -m -- curl ...`. This leaves the host resolver and TLS verification unchanged.
+
 ## 2. Issue the IP certificate
 
 Replace `PUBLIC_IPV4` in the assignment. Use a fresh `latch` site and certificate name. The bootstrap site serves only HTTP-01 challenges. On a freshly installed, dedicated nginx, disable the unused distribution default site after confirming it has no users. Switching from an existing wildcard listener to a specific IP may require a restart rather than a reload. Check the challenge URL externally before requesting a certificate.

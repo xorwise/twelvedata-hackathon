@@ -99,7 +99,7 @@ func wait(ctx context.Context, delay time.Duration) bool {
 }
 
 func (client *Client) Run(ctx context.Context, emit func(symbol string, timestamp time.Time, price float64) error) {
-	dialer := websocket.Dialer{HandshakeTimeout: 5 * time.Second}
+	dialer := websocket.Dialer{HandshakeTimeout: 10 * time.Second}
 	backoff := 250 * time.Millisecond
 	var nextCommand time.Time
 	connectedBefore := false

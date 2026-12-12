@@ -1,0 +1,16 @@
+**
+!go.mod
+!go.sum
+!cmd/
+cmd/**
+!cmd/server/
+!cmd/server/**
+!app/
+!app/**
+!internal/
+!internal/**
+!web/
+!web/**
+**/.env*
+**/*.key
+**/*.pem

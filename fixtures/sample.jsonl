@@ -1,0 +1,8 @@
+{"event":"price","symbol":"TEST","timestamp":1800000000,"price":99.5}
+{"event":"price","symbol":"OTHER","timestamp":1800000000,"price":42}
+{"event":"price","symbol":"TEST","timestamp":1800000001,"price":100}
+{"event":"price","symbol":"TEST","timestamp":1800000002,"price":101}
+{"event":"price","symbol":"TEST","timestamp":1800000002,"price":101}
+{"event":"price","symbol":"TEST","timestamp":1800000001,"price":99}
+{"event":"price","symbol":"TEST","timestamp":1800000003,"price":98}
+{"event":"price","symbol":"TEST","timestamp":1800000004,"price":102}

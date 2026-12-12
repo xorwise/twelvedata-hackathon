@@ -1,0 +1,40 @@
+[Unit]
+Description=Latch market alert engine
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+User=latch
+Group=latch
+WorkingDirectory=/opt/latch
+StateDirectory=latch
+StateDirectoryMode=0700
+UMask=0077
+Environment=HOST=127.0.0.1 PORT=8080 DB_PATH=/var/lib/latch/latch.sqlite
+LoadCredential=provider.key:/etc/latch/provider.key
+Environment=TWELVE_DATA_API_KEY_FILE=%d/provider.key
+ExecStartPre=/usr/bin/grep -q '[^[:space:]]' %d/provider.key
+ExecStart=/opt/latch/server serve
+Restart=always
+RestartSec=1s
+TimeoutStopSec=30s
+
+CPUQuota=400%
+MemoryMax=7G
+Environment=GOMAXPROCS=4 GOMEMLIMIT=6GiB
+LimitCORE=0
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

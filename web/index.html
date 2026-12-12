@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#101c2b">
+  <title>Latch · Market alerts</title>
+  <link rel="icon" href="/static/latch.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/styles.css">
+  <script type="module" src="/static/app.js"></script>
+</head>
+<body data-view="replay">
+  <a class="skip" href="#workspace">Skip to workspace</a>
+  <header class="masthead">
+    <h1><img width="31" height="31" src="/static/latch.svg" alt="">Latch</h1>
+    <button class="plain stream" id="status" aria-haspopup="dialog">
+      <span class="dot"></span><span id="stream-name">Checking stream</span>
+    </button>
+    <button class="plain user" id="user" aria-haspopup="dialog" title="Switch user">
+      <svg class="icon" aria-hidden="true"><use href="/static/icons.svg#user"/></svg>
+      <span id="user-id"></span>
+      <svg class="icon small" aria-hidden="true"><use href="/static/icons.svg#down"/></svg>
+    </button>
+    <button class="primary" id="new-rule" aria-haspopup="dialog">
+      <svg class="icon" aria-hidden="true"><use href="/static/icons.svg#plus"/></svg>New rule
+    </button>
+  </header>
+  <noscript>Enable JavaScript to monitor rules, inspect alerts, and run replays.</noscript>
+  <div id="warning" role="alert" hidden></div>
+  <nav class="mobile-nav" aria-label="Workspace">
+    <button class="plain" data-view="rules">Rules <span class="count" data-count="rules">–</span></button>
+    <button class="plain" data-view="replay" aria-current="page">Replay</button>
+    <button class="plain" data-view="alerts">History <span class="count" data-count="alerts">–</span></button>
+  </nav>
+  <main id="workspace" tabindex="-1">
+    <section class="rules" aria-labelledby="rules-heading">
+      <div class="section-head">
+        <h2 id="rules-heading">Active rules <span class="count" data-count="rules">–</span></h2>
+        <button id="pick-template" class="plain compact" aria-haspopup="dialog" hidden>Templates</button>
+      </div>
+      <label id="filter" hidden>
+        <svg class="icon" aria-hidden="true"><use href="/static/icons.svg#search"/></svg>
+        <input id="search" type="search" placeholder="Filter by rule or symbol" aria-label="Filter by rule or symbol">
+      </label>
+      <nav id="rule-pages" aria-label="Rule pages" hidden>
+        <button class="plain square" id="first-rules" aria-label="First rule page" title="First page" aria-controls="rule-list">
+          <svg class="icon small" aria-hidden="true"><use href="/static/icons.svg#previous"/></svg>
+        </button>
+        <button class="plain square" id="prev-rules" aria-label="Previous rule page" title="Previous page" aria-controls="rule-list">
+          <svg class="icon small" aria-hidden="true"><use href="/static/icons.svg#right"/></svg>
+        </button>
+        <span id="rule-range" role="status"></span>
+        <button class="plain square" id="next-rules" aria-label="Next rule page" title="Next page" aria-controls="rule-list">
+          <svg class="icon small" aria-hidden="true"><use href="/static/icons.svg#right"/></svg>
+        </button>
+        <button class="plain square" id="last-rules" aria-label="Last rule page" title="Last page" aria-controls="rule-list">
+          <svg class="icon small" aria-hidden="true"><use href="/static/icons.svg#next"/></svg>
+        </button>
+      </nav>
+      <div id="rule-scroll">
+        <div id="rule-list" class="loading">Loading rules…</div>
+        <div class="templates" id="templates" hidden>
+          <h3>Rule templates</h3>
+          <div id="template-list"></div>
+        </div>
+        <div class="engine" id="metrics"></div>
+      </div>
+    </section>
+    <section class="replay" aria-labelledby="replay-heading">
+      <div class="section-head">
+        <h2 id="replay-heading">Rule replay</h2>
+        <span class="simulation" id="origin"><svg class="icon small" aria-hidden="true"><use href="/static/icons.svg#sandbox"/></svg>Synthetic data</span>
+        <div class="actions">
+          <button class="compact" id="compare" aria-haspopup="dialog" hidden>What if?</button>
+          <button class="compact" id="follow" aria-pressed="false" hidden>Follow</button>
+          <button class="compact plain" id="sandbox" hidden>Sandbox</button>
+          <button class="plain compact" id="edit-replay" aria-label="Edit replay" title="Edit replay" disabled>
+            <svg class="icon" aria-hidden="true"><use href="/static/icons.svg#edit"/></svg><span>Edit replay</span>
+          </button>
+          <button class="compact" id="use-replay" disabled>Use as rule</button>
+          <button class="plain square" id="toggle-replay" aria-controls="chart ticker transport" aria-expanded="true" aria-label="Collapse replay" title="Collapse replay">
+            <svg class="icon" aria-hidden="true"><use href="/static/icons.svg#down"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="ticker-row" id="ticker">
+        <label class="scenario">
+          <span id="ticker-symbol"></span>
+          <svg class="icon" aria-hidden="true"><use href="/static/icons.svg#down"/></svg>
+          <select aria-label="Synthetic scenario" id="scenario"></select>
+        </label>
+        <span id="price" class="numeric"></span>
+        <div class="legend">
+          <span id="condition"></span>
+          <button id="jump" class="plain" title="Jump to next replay alert" disabled></button>
+        </div>
+      </div>
+      <div id="difference" hidden>
+        <span id="original-count"></span>
+        <button id="changes" class="plain compact" title="Jump to next changed alert"></button>
+      </div>
+      <div id="chart" class="loading">Evaluating synthetic ticks…</div>
+      <div class="transport" id="transport" hidden>
+        <div class="controls">
+          <button class="plain square" id="prev" title="Previous tick" aria-label="Previous tick"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#previous"/></svg></button>
+          <button class="play square" id="play" aria-label="Play replay"></button>
+          <button class="plain square" id="next" title="Next tick" aria-label="Next tick"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#next"/></svg></button>
+          <span id="position" class="numeric"></span>
+        </div>
+        <button id="decision" class="plain" aria-haspopup="dialog" title="Inspect this tick"></button>
+      </div>
+    </section>
+    <section class="alerts" aria-labelledby="alerts-heading">
+      <div class="section-head">
+        <h2 id="alerts-heading">Alert history <span class="count" data-count="alerts">–</span></h2>
+        <div class="actions">
+          <select id="symbol-filter" aria-label="Filter history by symbol" hidden></select>
+          <span class="utc">UTC</span>
+          <button class="plain square" id="refresh" aria-label="Refresh workspace" title="Refresh workspace"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#refresh"/></svg></button>
+        </div>
+      </div>
+      <div id="alert-list" class="loading">Loading alert history…</div>
+    </section>
+  </main>
+  <div id="toast" role="status"></div>
+  <div id="new-alert" role="status"></div>
+</body>
+</html>

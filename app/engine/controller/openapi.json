@@ -1,0 +1,494 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Latch alert engine",
+    "version": "1.0.0",
+    "description": "Create a rule, then read its alerts or inspect it on historical data. A rule fires once per symbol when it becomes true and rearms when false. This API is public, including POST /eval/ticks. User IDs partition data; they are not credentials. Send one JSON object per request body."
+  },
+  "paths": {
+    "/users/{user_id}/rules": {
+      "parameters": [{"$ref": "#/components/parameters/UserID"}],
+      "post": {
+        "operationId": "createRule",
+        "summary": "Save and activate a rule",
+        "description": "Maximum body: 1 MiB. Active rules share budgets of 1048576 symbol bindings, 1048576 condition nodes, 64 MiB of canonical conditions, 131072 distinct stream symbols and 8388608 study slots. Each distinct (symbol, indicator) uses max(512, warm-up length) slots. With a Twelve Data key, up to 500 distinct live symbols may be active. This paid subscription cap does not apply to a local fixture server. EVAL: symbols do not consume live subscriptions. See /status for live capacity.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {
+            "schema": {"$ref": "#/components/schemas/Rule"},
+            "examples": {
+              "evaluation": {"summary": "Crossing for the example evaluation batch", "value": {
+                "name": "Break above 100", "symbols": ["EVAL:A"],
+                "condition": {"left": {"price": {}}, "op": "crosses_above", "right": {"value": 100}}
+              }},
+              "stream": {"summary": "Live price with either of two momentum signals", "value": {
+                "name": "EUR/USD recovery", "symbols": ["EUR/USD"],
+                "condition": {"all": [
+                  {"left": {"price": {}}, "op": "gt", "right": {"value": 1.085}},
+                  {"any": [
+                    {"left": {"indicator": {"name": "rsi", "interval": "5min", "time_period": 14}}, "op": "lt", "right": {"value": 40}},
+                    {"left": {"indicator": {"name": "macd", "interval": "1h", "output": "macd_hist"}}, "op": "crosses_above", "right": {"value": 0}}
+                  ]}
+                ]}
+              }},
+              "daily": {"summary": "Daily close and latest earnings surprise", "value": {
+                "name": "Positive surprise above trend", "symbols": ["AAPL", "MSFT"],
+                "condition": {"all": [
+                  {"left": {"price": {}}, "op": "gte", "right": {"indicator": {"name": "sma", "interval": "1day", "time_period": 20}}},
+                  {"left": {"field": "earnings.earnings.0.surprise_prc"}, "op": "gt", "right": {"value": 0}}
+                ]}
+              }},
+              "news": {"summary": "One alert per new release", "value": {
+                "name": "Company news", "symbols": ["AAPL"], "condition": {"news": {}}
+              }}
+            }
+          }}
+        },
+        "responses": {
+          "201": {"description": "Rule saved", "content": {"application/json": {
+            "schema": {"type": "object", "required": ["rule_id"], "properties": {"rule_id": {"$ref": "#/components/schemas/RuleID"}}},
+            "example": {"rule_id": "r1"}
+          }}},
+          "400": {"$ref": "#/components/responses/Invalid"},
+          "403": {"$ref": "#/components/responses/CrossOrigin"},
+          "500": {"$ref": "#/components/responses/Unexpected"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "get": {
+        "operationId": "listRules",
+        "summary": "List active rules in creation order",
+        "parameters": [{"name": "If-None-Match", "in": "header", "description": "The ETag from the previous list for this user, to avoid downloading unchanged rules.", "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "Normalized rules, or an empty array for an unknown user", "headers": {"ETag": {"schema": {"type": "string"}}}, "content": {"application/json": {"schema": {
+            "type": "object", "required": ["rules"], "properties": {"rules": {"type": "array", "items": {"$ref": "#/components/schemas/StoredRule"}}}
+          }}}},
+          "304": {"description": "Rules unchanged", "headers": {"ETag": {"schema": {"type": "string"}}}},
+          "400": {"$ref": "#/components/responses/Invalid"},
+          "500": {"$ref": "#/components/responses/Unexpected"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/users/{user_id}/rules/{rule_id}": {
+      "parameters": [{"$ref": "#/components/parameters/UserID"}, {"$ref": "#/components/parameters/RuleID"}],
+      "delete": {
+        "operationId": "deleteRule",
+        "summary": "Stop a rule without deleting past alerts",
+        "responses": {
+          "200": {"description": "Rule deleted", "content": {"application/json": {"schema": {
+            "type": "object", "required": ["deleted"], "properties": {"deleted": {"const": true}}
+          }}}},
+          "400": {"$ref": "#/components/responses/Invalid"},
+          "403": {"$ref": "#/components/responses/CrossOrigin"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "500": {"$ref": "#/components/responses/Unexpected"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/users/{user_id}/rules/{rule_id}/trace": {
+      "get": {
+        "operationId": "traceRule",
+        "summary": "Inspect recent decisions and indicator readiness for a saved stream rule",
+        "description": "Read-only. Returns the newest available observations in chronological order. The bounded in-memory history can be shorter than the requested window and is empty after restart. Use the inbox for durable alerts.",
+        "parameters": [
+          {"$ref": "#/components/parameters/UserID"}, {"$ref": "#/components/parameters/RuleID"},
+          {"name": "symbol", "in": "query", "description": "A normalized symbol from this rule. Defaults to its first symbol.", "schema": {"$ref": "#/components/schemas/Symbol"}},
+          {"name": "limit", "in": "query", "description": "Maximum frames to return", "schema": {"type": "integer", "minimum": 1, "maximum": 256, "default": 128}}
+        ],
+        "responses": {
+          "200": {"description": "Per-symbol trace", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Trace"}}}},
+          "400": {"$ref": "#/components/responses/Invalid"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "500": {"$ref": "#/components/responses/Unexpected"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/users/{user_id}/rules/{rule_id}/compare": {
+      "post": {
+        "operationId": "compareRule",
+        "summary": "Test an alternative condition on a frozen window of committed ticks",
+        "description": "Read-only. Pass symbol, observed and the frame count from GET trace. Reuses both preceding observations, including pre-window prices, and any indicator settings from that rule. A comparison cannot request a new indicator. Each frame gives the hypothetical decision and the actual decision at the same tick. The engine rejects an expired window instead of shifting it to newer ticks.",
+        "parameters": [{"$ref": "#/components/parameters/UserID"}, {"$ref": "#/components/parameters/RuleID"}],
+        "requestBody": {"required": true, "content": {"application/json": {
+          "schema": {
+            "type": "object", "additionalProperties": false, "required": ["symbol", "observed", "limit", "condition"],
+            "properties": {
+              "symbol": {"$ref": "#/components/schemas/Symbol"},
+              "observed": {"type": "integer", "minimum": 1},
+              "limit": {"type": "integer", "minimum": 1, "maximum": 256},
+              "condition": {"$ref": "#/components/schemas/Condition"}
+            }
+          },
+          "example": {"symbol": "EVAL:A", "observed": 2, "limit": 2, "condition": {"left": {"price": {}}, "op": "gt", "right": {"value": 110}}}
+        }}},
+        "responses": {
+          "200": {"description": "Comparison over exactly the requested frames", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Trace"}}}},
+          "400": {"$ref": "#/components/responses/Invalid"},
+          "403": {"$ref": "#/components/responses/CrossOrigin"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "500": {"$ref": "#/components/responses/Unexpected"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/users/{user_id}/alerts": {
+      "get": {
+        "operationId": "listAlerts",
+        "summary": "Read saved alerts, oldest detection first",
+        "description": "Filter by detection time, not market time. Equal detection times are ordered by insertion. When polling inclusively, deduplicate by alert_id. Use limit=100 or less for interactive polling. Check for a complete JSON response: if a page fails after streaming begins, the server aborts the response rather than ending a partial list normally.",
+        "parameters": [
+          {"$ref": "#/components/parameters/UserID"},
+          {"name": "since", "in": "query", "description": "Inclusive lower bound on detected_at. RFC 3339, years 1678–2261, up to nanosecond precision.", "schema": {"type": "string", "format": "date-time", "default": "1970-01-01T00:00:00Z"}},
+          {"name": "limit", "in": "query", "description": "Keep the newest N matching alerts, still returned oldest first. Zero means unlimited.", "schema": {"type": "integer", "minimum": 0, "maximum": 100000, "default": 0}}
+        ],
+        "responses": {
+          "200": {"description": "Matching alerts", "content": {"application/json": {
+            "schema": {"type": "object", "required": ["alerts"], "properties": {"alerts": {"type": "array", "items": {"$ref": "#/components/schemas/Alert"}}}},
+            "example": {"alerts": [{
+              "alert_id": "a1", "rule_id": "r1", "symbol": "EVAL:A",
+              "triggered_at": "2026-12-12T15:00:00.48Z", "detected_at": "2026-12-12T15:04:10.012Z",
+              "values": {
+                "name": "Break above 100", "price": 101, "previous": {"price": 100, "100": 100}, "current": {"price": 101, "100": 100},
+                "tests": [{"left": "price", "op": "crosses_above", "right": "100", "match": true}],
+                "condition": {"left": {"price": {}}, "op": "crosses_above", "right": {"value": 100}}
+              }
+            }]}
+          }}},
+          "400": {"$ref": "#/components/responses/Invalid"},
+          "500": {"$ref": "#/components/responses/Unexpected"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/users/{user_id}/rules/{rule_id}/backtest": {
+      "get": {
+        "operationId": "backtestRule",
+        "summary": "Evaluate a saved rule on closed daily candles without saving alerts",
+        "description": "Accepts daily rules and price-only stream rules, not news, intraday indicators or EVAL: symbols. Current fundamental values are reused throughout the window. Results are ordered by date, then symbol. Limits include 1048576 candles, 8388608 condition node checks, 131072 daily inputs per symbol, 32768 hits and an estimated 32 MiB response. If exceeded, HTTP 400 suggests what to reduce. Allow up to 115 seconds including queue time.",
+        "parameters": [
+          {"$ref": "#/components/parameters/UserID"}, {"$ref": "#/components/parameters/RuleID"},
+          {"name": "days", "in": "query", "description": "Most recent trading days per symbol", "schema": {"type": "integer", "minimum": 1, "maximum": 4998, "default": 30}}
+        ],
+        "responses": {
+          "200": {"description": "Historical firings, not inbox entries", "content": {"application/json": {"schema": {
+            "type": "object", "required": ["alerts"], "properties": {"alerts": {"type": "array", "items": {"$ref": "#/components/schemas/Hit"}}}
+          }}}},
+          "400": {"$ref": "#/components/responses/Invalid"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "500": {"$ref": "#/components/responses/Unexpected"},
+          "502": {"description": "Historical data request failed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/eval/ticks": {
+      "post": {
+        "operationId": "submitEvalTicks",
+        "summary": "Apply an atomic batch of synthetic ticks",
+        "description": "Use only EVAL: symbols. Timestamps must be nondecreasing per symbol, including across requests and restarts. The first tick in a later interval closes the previous candle. There is no live subscription or external warm-up. Per request: 32 MiB body, 65536 distinct symbols, 1048576 firings, 128 MiB of encoded evidence, 134217728 work units (shared study updates and nodes in dispatched non-indexed conditions). Split larger batches. On 400 no ticks are applied, including when a work or output limit is reached.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {
+            "schema": {
+              "type": "object", "additionalProperties": false, "required": ["ticks"],
+              "properties": {"ticks": {"type": "array", "minItems": 1, "maxItems": 524288, "items": {
+                "$ref": "#/components/schemas/Tick", "properties": {"symbol": {"pattern": "^EVAL:.+"}}, "unevaluatedProperties": false
+              }}}
+            },
+            "example": {"ticks": [
+              {"symbol": "EVAL:A", "price": 100, "timestamp": "2026-12-12T15:00:00.120Z"},
+              {"symbol": "EVAL:A", "price": 101, "timestamp": "2026-12-12T15:00:00.480Z"}
+            ]}
+          }}
+        },
+        "responses": {
+          "200": {"description": "All ticks checked and resulting alerts committed; the inbox is immediately readable", "content": {"application/json": {
+            "schema": {"type": "object", "additionalProperties": false, "required": ["accepted"], "properties": {"accepted": {"type": "integer", "minimum": 1}}},
+            "example": {"accepted": 2}
+          }}},
+          "400": {"$ref": "#/components/responses/Invalid"},
+          "403": {"$ref": "#/components/responses/CrossOrigin"},
+          "500": {"$ref": "#/components/responses/Unexpected"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/replay": {
+      "post": {
+        "operationId": "replayRule",
+        "summary": "Explain each tick of an isolated stream simulation",
+        "description": "Starts cold, never reads or changes saved state, and makes no market requests. Ticks must use symbols in the normalized rule and be nondecreasing per symbol. Maximum body: 2 MiB. Tick count times condition node count must not exceed 65000; tick count times canonical condition bytes must not exceed 12 MiB.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {
+            "schema": {
+              "type": "object", "additionalProperties": false, "required": ["rule", "ticks"],
+              "properties": {
+                "rule": {"$ref": "#/components/schemas/Rule", "properties": {"mode": {"const": "stream"}, "condition": {"$ref": "#/components/schemas/Condition"}}},
+                "ticks": {"type": "array", "minItems": 1, "maxItems": 4096, "items": {"$ref": "#/components/schemas/Tick", "unevaluatedProperties": false}}
+              }
+            },
+            "example": {
+              "rule": {"name": "Above 100", "symbols": ["AAPL"], "condition": {"left": {"price": {}}, "op": "gt", "right": {"value": 100}}},
+              "ticks": [
+                {"symbol": "AAPL", "price": 101, "timestamp": "2026-12-12T15:00:00Z"},
+                {"symbol": "AAPL", "price": 102, "timestamp": "2026-12-12T15:00:01Z"}
+              ]
+            }
+          }}
+        },
+        "responses": {
+          "200": {"description": "One frame per tick, in input order", "content": {"application/json": {"schema": {
+            "type": "object", "required": ["frames"], "properties": {"frames": {"type": "array", "items": {"$ref": "#/components/schemas/Decision"}}}
+          }}}},
+          "400": {"$ref": "#/components/responses/Invalid"},
+          "403": {"$ref": "#/components/responses/CrossOrigin"},
+          "500": {"$ref": "#/components/responses/Unexpected"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/healthz": {
+      "get": {
+        "operationId": "getHealth",
+        "summary": "Check HTTP liveness without probing market connections",
+        "responses": {
+          "200": {"description": "Process responding", "content": {"application/json": {"schema": {
+            "type": "object", "required": ["status"], "properties": {"status": {"const": "ok"}}
+          }}}}
+        }
+      }
+    },
+    "/status": {
+      "get": {
+        "operationId": "getStatus",
+        "summary": "Inspect engine counters and market worker telemetry",
+        "responses": {
+          "200": {"description": "Current workload and process-local counters", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Status"}}}},
+          "500": {"$ref": "#/components/responses/Unexpected"}
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "operationId": "getOpenAPI",
+        "summary": "Download this API contract",
+        "responses": {
+          "200": {"description": "OpenAPI 3.1 document", "content": {"application/json": {"schema": {"type": "object", "required": ["openapi", "info", "paths", "components"]}}}}
+        }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "UserID": {"in": "path", "name": "user_id", "required": true, "description": "Nonblank user ID, up to 256 UTF-8 bytes", "schema": {"type": "string", "pattern": "\\S", "maxLength": 256}, "example": "demo"},
+      "RuleID": {"in": "path", "name": "rule_id", "required": true, "schema": {"$ref": "#/components/schemas/RuleID"}}
+    },
+    "responses": {
+      "Invalid": {"description": "Invalid JSON, rule, parameter or tick. The error identifies the problem.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+      "NotFound": {"description": "Rule not found for this user", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+      "Unexpected": {"description": "Unexpected server error", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+      "CrossOrigin": {"description": "Cross-origin browser writes are not supported. API clients do not need a token.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+      "Unavailable": {"description": "Storage unavailable, history source missing, or admission queue full. A full queue returns Retry-After before processing the request.", "headers": {"Retry-After": {"schema": {"type": "integer"}}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+    },
+    "schemas": {
+      "Error": {
+        "type": "object", "additionalProperties": false, "required": ["error"],
+        "properties": {"error": {"type": "string", "minLength": 1}},
+        "examples": [{"error": "invalid request: ticks[0]: price: expected a positive finite number up to 1e100"}]
+      },
+      "RuleID": {"type": "string", "minLength": 1, "description": "Opaque server-generated rule identifier"},
+      "Symbol": {
+        "type": "string", "pattern": "^[A-Za-z0-9^$@][A-Za-z0-9^$@./:_+~=-]{0,95}$", "not": {"const": "EVAL:"},
+        "examples": ["AAPL", "EUR/USD", "EVAL:A"]
+      },
+      "Rule": {
+        "type": "object", "additionalProperties": false, "required": ["name", "symbols", "condition"],
+        "properties": {
+          "rule_id": {"$ref": "#/components/schemas/RuleID", "readOnly": true},
+          "name": {"type": "string", "pattern": "\\S", "description": "Whitespace is trimmed; the result must be 1–256 UTF-8 bytes."},
+          "symbols": {"type": "array", "minItems": 1, "maxItems": 20000, "items": {"$ref": "#/components/schemas/Symbol"}, "description": "Duplicates are removed. Instruments are uppercased except for case-sensitive EVAL: symbols. EVAL: receives ticks only from /eval/ticks and may be mixed with live symbols in stream rules. A new daily or news rule containing any EVAL: symbol returns 400, including when a field or 1day indicator implies daily mode."},
+          "mode": {"enum": ["stream", "daily", "news"], "description": "Inferred if omitted. Price and constants alone default to stream; use daily for closes. Fields and 1day indicators imply daily and cannot mix with intraday indicators. News stands alone."},
+          "condition": {"$ref": "#/components/schemas/RuleCondition"}
+        },
+        "if": {"properties": {"condition": {"required": ["news"]}}},
+        "then": {"properties": {"mode": {"const": "news"}}},
+        "else": {"properties": {"mode": {"enum": ["daily", "stream"]}}}
+      },
+      "StoredRule": {"$ref": "#/components/schemas/Rule", "required": ["rule_id", "mode"], "description": "Older saved rules retain their original conditions. Replace legacy output aliases and remove EVAL: symbols from non-stream rules before resubmitting."},
+      "RuleCondition": {
+        "oneOf": [
+          {"$ref": "#/components/schemas/Condition"},
+          {"type": "object", "additionalProperties": false, "required": ["news"], "properties": {"news": {"type": "object", "maxProperties": 0}}, "description": "One alert per fresh news item and symbol. Only valid at the root."}
+        ]
+      },
+      "Condition": {
+        "description": "Up to 4096 nodes total, counting comparisons and groups. All children of all must match; at least one child of any must match.",
+        "oneOf": [
+          {"$ref": "#/components/schemas/Comparison"},
+          {"type": "object", "additionalProperties": false, "required": ["all"], "properties": {"all": {"type": "array", "minItems": 1, "items": {"$ref": "#/components/schemas/Condition"}}}},
+          {"type": "object", "additionalProperties": false, "required": ["any"], "properties": {"any": {"type": "array", "minItems": 1, "items": {"$ref": "#/components/schemas/Condition"}}}}
+        ]
+      },
+      "Comparison": {
+        "type": "object", "additionalProperties": false, "required": ["left", "op", "right"],
+        "description": "Unavailable operands make a comparison false. Crosses require both operands on the previous observation too.",
+        "properties": {"left": {"$ref": "#/components/schemas/Operand"}, "op": {"$ref": "#/components/schemas/Operator"}, "right": {"$ref": "#/components/schemas/Operand"}}
+      },
+      "Operator": {
+        "enum": ["gt", "gte", "lt", "lte", "crosses_above", "crosses_below"],
+        "description": "crosses_above: previously left <= right, now left > right. crosses_below: previously left >= right, now left < right. Other operators compare current values."
+      },
+      "Operand": {
+        "type": "object", "minProperties": 1, "maxProperties": 1, "additionalProperties": false,
+        "properties": {
+          "price": {"type": "object", "maxProperties": 0, "description": "Latest tick price, or the close for a daily rule"},
+          "value": {"type": "number", "format": "double"},
+          "field": {"type": "string", "maxLength": 512, "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_:-]+)+$", "description": "Daily endpoint and dotted path. Numeric segments are zero-based array indices.", "examples": ["statistics.valuations_metrics.trailing_pe", "earnings.earnings.0.surprise_prc"]},
+          "indicator": {"$ref": "#/components/schemas/Indicator"}
+        }
+      },
+      "Period": {"type": "integer", "minimum": 1, "maximum": 800},
+      "Selector": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$", "description": "Exact, case-sensitive key from the endpoint's values rows. Omit to use the first column. MACD: macd (default), macd_signal, macd_hist. Bands: upper_band (default), middle_band, lower_band. Single-line examples: rsi, sma. Unknown keys and aliases such as signal or value return 400 on create, replay and compare."},
+      "Indicator": {
+        "type": "object", "required": ["name", "interval"],
+        "description": "Indicators use closed candles. Canonical parameters are shown. For 1day, use a Twelve Data endpoint and its scalar parameters; authentication, instrument, time range and transport options are engine-controlled. output and field select the same column and must agree.",
+        "properties": {
+          "name": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"},
+          "interval": {"enum": ["1min", "5min", "1h", "1day"]},
+          "output": {"$ref": "#/components/schemas/Selector"}, "field": {"$ref": "#/components/schemas/Selector"},
+          "series_type": {"type": "string", "description": "Stream: close only. Daily: endpoint-specific, usually close, open, high, low or volume."},
+          "time_period": {"$ref": "#/components/schemas/Period", "description": "Defaults: 14 for rsi, 20 for bbands, 9 for sma, ema and roc."},
+          "fast_period": {"$ref": "#/components/schemas/Period", "description": "MACD: default 12, strictly smaller than slow_period."},
+          "slow_period": {"$ref": "#/components/schemas/Period", "description": "MACD: default 26."},
+          "signal_period": {"$ref": "#/components/schemas/Period", "description": "MACD: default 9."},
+          "sd": {"type": "number", "minimum": 0.001, "maximum": 50, "description": "Bands: standard deviation multiplier, default 2."},
+          "ma_type": {"type": "string", "description": "Bands: SMA (default), EMA, WMA, DEMA, TEMA, TRIMA, KAMA, MAMA or T3MA."}
+        },
+        "allOf": [
+          {"if": {"properties": {"name": {"const": "macd"}}}, "then": {"properties": {"output": {"enum": ["macd", "macd_signal", "macd_hist"]}, "field": {"enum": ["macd", "macd_signal", "macd_hist"]}}}},
+          {"if": {"properties": {"name": {"const": "bbands"}}}, "then": {"properties": {"output": {"enum": ["upper_band", "middle_band", "lower_band"]}, "field": {"enum": ["upper_band", "middle_band", "lower_band"]}}}},
+          {"if": {"properties": {"name": {"const": "sma"}}}, "then": {"properties": {"output": {"const": "sma"}, "field": {"const": "sma"}}}},
+          {"if": {"properties": {"name": {"const": "ema"}}}, "then": {"properties": {"output": {"const": "ema"}, "field": {"const": "ema"}}}},
+          {"if": {"properties": {"name": {"const": "rsi"}}}, "then": {"properties": {"output": {"const": "rsi"}, "field": {"const": "rsi"}}}},
+          {"if": {"properties": {"name": {"const": "roc"}}}, "then": {"properties": {"output": {"const": "roc"}, "field": {"const": "roc"}}}}
+        ],
+        "if": {"properties": {"interval": {"const": "1day"}}},
+        "then": {
+          "propertyNames": {"pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$", "not": {"enum": ["apikey", "api_key", "token", "symbol", "figi", "isin", "cusip", "exchange", "mic_code", "country", "outputsize", "start_date", "end_date", "date", "timezone", "order", "format", "delimiter", "callback", "include_ohlc", "dp"]}},
+          "additionalProperties": {"type": ["string", "number", "boolean"], "minLength": 1, "maxLength": 256}
+        },
+        "else": {
+          "properties": {"series_type": {"const": "close"}},
+          "oneOf": [
+            {"properties": {"name": {"enum": ["sma", "ema", "rsi", "roc"]}}, "propertyNames": {"enum": ["name", "interval", "output", "field", "series_type", "time_period"]}},
+            {"properties": {"name": {"const": "macd"}}, "propertyNames": {"enum": ["name", "interval", "output", "field", "series_type", "fast_period", "slow_period", "signal_period"]}},
+            {"properties": {"name": {"const": "bbands"}, "ma_type": {"enum": ["SMA", "EMA", "WMA", "DEMA", "TEMA", "TRIMA", "KAMA", "MAMA", "T3MA"]}}, "propertyNames": {"enum": ["name", "interval", "output", "field", "series_type", "time_period", "sd", "ma_type"]}}
+          ]
+        }
+      },
+      "Tick": {
+        "type": "object", "required": ["symbol", "timestamp", "price"],
+        "properties": {
+          "symbol": {"$ref": "#/components/schemas/Symbol"},
+          "timestamp": {"type": "string", "format": "date-time", "description": "RFC 3339 market time, years 1970–2261, up to nanosecond precision"},
+          "price": {"type": "number", "exclusiveMinimum": 0, "maximum": 1e100}
+        }
+      },
+      "Decision": {
+        "$ref": "#/components/schemas/Tick", "required": ["match", "fired", "values"],
+        "properties": {
+          "match": {"type": "boolean", "description": "Condition is true on this tick"},
+          "fired": {"type": "boolean", "description": "This tick would produce a new alert"},
+          "evaluated_at": {"type": "string", "format": "date-time", "description": "Recorded engine evaluation time, not the timestamp supplied by the feed. Absent for synthetic replays."},
+          "actual": {
+            "type": "object", "description": "Original decision, present only for comparisons", "required": ["match", "fired"],
+            "properties": {"match": {"type": "boolean"}, "fired": {"type": "boolean"}}
+          },
+          "values": {"$ref": "#/components/schemas/Values"}
+        }
+      },
+      "Trace": {
+        "type": "object", "required": ["symbol", "observed", "nodes", "studies", "frames"],
+        "properties": {
+          "symbol": {"$ref": "#/components/schemas/Symbol"},
+          "observed": {"type": "integer", "minimum": 0, "description": "Total ticks observed for this symbol since the rule was added"},
+          "nodes": {"type": "integer", "minimum": 1, "description": "Number of comparisons and groups"},
+          "studies": {"type": "array", "items": {
+            "type": "object", "required": ["key", "ready"],
+            "properties": {
+              "key": {"type": "string", "description": "Canonical indicator label used in operand snapshots"},
+              "ready": {"type": "boolean"}, "open_time": {"type": "string", "format": "date-time"},
+              "provisional_close": {"type": "number", "description": "Latest price of the still-open candle"}
+            }
+          }},
+          "frames": {"type": "array", "maxItems": 256, "items": {"$ref": "#/components/schemas/Decision"}}
+        }
+      },
+      "Snapshot": {
+        "type": ["object", "null"], "additionalProperties": {"type": ["number", "null"]},
+        "description": "Operand labels mapped to readings. Unavailable readings are null. News has no snapshot."
+      },
+      "Values": {
+        "type": "object", "required": ["price", "name", "condition", "current", "previous", "tests"],
+        "properties": {
+          "price": {"type": "number"}, "name": {"type": "string"}, "condition": {"$ref": "#/components/schemas/RuleCondition"},
+          "current": {"$ref": "#/components/schemas/Snapshot"}, "previous": {"$ref": "#/components/schemas/Snapshot"},
+          "tests": {"type": ["array", "null"], "description": "Comparison results by operand label, or null for news", "items": {
+            "type": "object", "required": ["left", "op", "right", "match"],
+            "properties": {"left": {"type": "string"}, "op": {"$ref": "#/components/schemas/Operator"}, "right": {"type": "string"}, "match": {"type": "boolean"}}
+          }},
+          "news": {"type": "object", "required": ["id", "title"], "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "url": {"type": "string"}}}
+        }
+      },
+      "Alert": {
+        "type": "object", "required": ["alert_id", "rule_id", "symbol", "triggered_at", "detected_at", "values"],
+        "properties": {
+          "alert_id": {"type": "string", "minLength": 1}, "rule_id": {"$ref": "#/components/schemas/RuleID"}, "symbol": {"$ref": "#/components/schemas/Symbol"},
+          "triggered_at": {"type": "string", "format": "date-time", "description": "Tick or release time, or midnight UTC of the daily candle date"},
+          "detected_at": {"type": "string", "format": "date-time", "description": "UTC engine detection time, used by since"},
+          "values": {"$ref": "#/components/schemas/Values"}
+        }
+      },
+      "Hit": {
+        "type": "object", "required": ["symbol", "triggered_at", "values"],
+        "properties": {"symbol": {"$ref": "#/components/schemas/Symbol"}, "triggered_at": {"type": "string", "format": "date"}, "values": {"$ref": "#/components/schemas/Values"}}
+      },
+      "Latency": {
+        "type": "object", "description": "Rolling distribution in microseconds", "required": ["count", "p50", "p95", "p99", "max"],
+        "properties": {"count": {"type": "integer"}, "p50": {"type": "integer"}, "p95": {"type": "integer"}, "p99": {"type": "integer"}, "max": {"type": "integer"}}
+      },
+      "Status": {
+        "type": "object", "description": "Core counters are always present. With the market runtime, mode indicates WebSocket configuration; stream.connected reports actual connectivity.",
+        "required": ["stream_limit", "stream_demand", "rules", "symbols", "groups", "indicators", "ticks", "alerts", "commits", "late_live_ticks", "commit_ns"],
+        "properties": {
+          "stream_limit": {"type": "integer"}, "stream_demand": {"type": "integer"}, "rules": {"type": "integer"}, "symbols": {"type": "integer"},
+          "groups": {"type": "integer"}, "indicators": {"type": "integer"}, "ticks": {"type": "integer"}, "alerts": {"type": "integer"},
+          "bindings": {"type": "integer", "description": "Active rule-symbol pairs across all modes"}, "study_slots": {"type": "integer", "description": "Reserved slots for unique stream study windows"},
+          "commits": {"type": "integer"}, "late_live_ticks": {"type": "integer"}, "commit_ns": {"type": "integer"},
+          "waiting_for_history": {"type": "integer"}, "history_fallbacks": {"type": "integer"},
+          "isolated_live_ticks": {"type": "integer", "minimum": 0, "maximum": 8192, "description": "In-memory FIFO retained after a confirmed symbol-specific write rollback. At capacity, live intake waits for recovery."},
+          "isolated_oldest_ms": {"type": "integer", "minimum": 0, "description": "Age since receipt of the oldest isolated tick, or zero when no tick is isolated."},
+          "mode": {"enum": ["live", "offline", "fixture"]}, "demo": {"type": "boolean", "description": "True only for the built-in synthetic exchange with temporary storage."},
+          "queue": {"type": "integer"}, "queue_high_water": {"type": "integer"}, "worker_errors": {"type": "integer"},
+          "pending_jobs": {"type": "integer", "description": "Scheduled market refreshes waiting for a worker"},
+          "active_jobs": {"type": "integer", "description": "Running warm-up, daily and news refresh jobs"},
+          "event_to_ingress_us": {"$ref": "#/components/schemas/Latency"}, "ingress_to_commit_us": {"$ref": "#/components/schemas/Latency"},
+          "alert_ingress_to_commit_us": {"$ref": "#/components/schemas/Latency", "description": "Last 4096 committed WebSocket alerts, one sample per firing from receipt of its tick through durable commit. Includes queueing, warm-up waits and retries. Excludes HTTP EVAL, news and daily jobs."},
+          "stream": {"type": "object", "properties": {
+            "connected": {"type": "boolean"}, "subscribed": {"type": "integer"}, "rejected": {"type": "integer"}, "ticks": {"type": "integer"},
+            "reconnects": {"type": "integer"}, "dial_errors": {"type": "integer"}, "emit_errors": {"type": "integer"}
+          }},
+          "credits": {"type": "object", "properties": {
+            "used": {"type": "integer"}, "limit": {"type": "integer"}, "cache_hits": {"type": "integer"}, "requests": {"type": "integer"},
+            "coalesced": {"type": "integer"}, "queued": {"type": "integer"}, "active": {"type": "integer"}, "throttled": {"type": "boolean"}, "cache_errors": {"type": "integer"}
+          }}
+        }
+      }
+    }
+  }
+}

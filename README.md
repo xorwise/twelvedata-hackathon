@@ -4,6 +4,10 @@
 
 Write a rule once, follow it across symbols and inspect the exact transition that fired it. Latch runs the HTTP API, WebSocket client, daily scheduler, SQLite store and browser workspace in one Go process. No external database, frontend build or account is required for the demo.
 
+### Disclaimer
+
+Open to work on LinkedIn. Currently working at Yandex. https://www.linkedin.com/in/edelshtein-mikhail
+
 ## First alert in two clicks
 
 From the repository root on Linux or macOS, with Go 1.27.5 (see [go.mod](go.mod)):

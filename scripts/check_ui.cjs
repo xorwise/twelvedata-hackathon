@@ -204,10 +204,52 @@ async function exercise(browser) {
   }
 }
 
+async function firstAlert(browser) {
+  const page = await browser.newPage({ viewport: { width: 320, height: 680 }, reducedMotion: "reduce", hasTouch: true });
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.setDefaultTimeout(15000);
+  const tab = name => page.locator(`.mobile-nav [data-view="${name}"]`).tap();
+  try {
+    await page.goto(base);
+    if (!(await (await page.request.get(`${base}/status`)).json()).demo) return;
+    await tab("rules");
+    await page.locator("#try-alert").tap();
+    assert.equal(await page.inputValue('[name="symbols"]'), "BTC/USD");
+    assert.equal(await page.inputValue("dialog .value"), "100");
+    await page.locator('dialog [type="submit"]').tap();
+    await page.locator('#follow[aria-pressed="true"]').waitFor();
+    await page.locator("#chart .beacon").first().waitFor();
+    await tab("alerts");
+    await page.locator("#alert-list .event").first().tap();
+    await page.locator("dialog .observations").waitFor();
+    await page.locator("#watch-alert").tap();
+    await page.locator("#chart .beacon").first().waitFor();
+    assert.equal(await page.textContent("#ticker-symbol"), "BTC/USD");
+    await tab("rules");
+    await page.locator(".rule").tap();
+    await page.locator("#delete").tap();
+    await page.locator("dialog .destroy").tap();
+    await page.locator("#try-alert").waitFor();
+    assert.deepEqual(errors, []);
+    console.log("Mobile demo passed: prefilled alert → history → evidence → recorded ticks → delete");
+  } catch (error) {
+    await page.screenshot({ path: path.join(directory, "first-alert-failure.png") });
+    throw error;
+  } finally {
+    await page.close();
+  }
+}
+
 async function run() {
   await fs.mkdir(directory, { recursive: true });
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
-  try { await exercise(browser); } finally { await browser.close(); }
+  try {
+    await exercise(browser);
+    await firstAlert(browser);
+  } finally {
+    await browser.close();
+  }
 }
 
 run().catch(error => { console.error(error); process.exitCode = 1; });

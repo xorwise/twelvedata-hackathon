@@ -1,0 +1,12 @@
+[Unit]
+Description=Renew the Latch IP certificate when due
+Wants=network-online.target
+After=network-online.target nginx.service
+ConditionPathExists=/etc/letsencrypt/renewal/latch.conf
+
+[Service]
+Type=oneshot
+ExecStart=/opt/latch/acme/bin/certbot renew --cert-name latch --quiet --no-random-sleep-on-renew
+TimeoutStartSec=10min
+PrivateTmp=yes
+UMask=0077

@@ -58,6 +58,17 @@ curl -fsS "https://$IP/status"
 
 Verify the renewal timer runs at least twice daily and monitor expiry. Keep port 80 and the webroot available. The hook tests and reloads nginx only after the `latch` certificate renews.
 
+If Certbot has no scheduler (for example a virtual environment at `/opt/latch/acme`), install the dedicated timer below instead. Check `ExecStart` matches the installation. Do not duplicate an existing scheduler. For hosts using the service-specific DNS fix, apply the same `[Service]` drop-in to `latch-renew.service`.
+
+```sh
+install -m 0644 deploy/latch-renew.service deploy/latch-renew.timer /etc/systemd/system/
+systemd-analyze verify /etc/systemd/system/latch-renew.service /etc/systemd/system/latch-renew.timer
+systemctl daemon-reload
+systemctl enable --now latch-renew.timer
+systemctl list-timers latch-renew.timer
+/opt/latch/acme/bin/certbot renew --cert-name latch --dry-run --run-deploy-hooks --no-random-sleep-on-renew
+```
+
 ## Limits
 
 - **Public demo, not private tenancy.** Anyone can read or change rules and post `/eval/ticks` without authentication. Use non-sensitive data. Site request/error logs are disabled; inspect `journalctl -u latch` for engine events.

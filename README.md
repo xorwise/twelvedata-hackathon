@@ -2,7 +2,11 @@
 
 # Latch · market alerts you can replay
 
+[Live workspace](https://38.60.202.118/) · [OpenAPI](https://38.60.202.118/openapi.json) · [Feed status](https://38.60.202.118/status)
+
 Write a rule once, follow it across symbols and inspect the exact transition that fired it. Latch runs the HTTP API, WebSocket client, daily scheduler, SQLite store and browser workspace in one Go process. No external database, frontend build or account is required for the demo.
+
+**Try the live deployment:** choose **Price level** under Rules, keep `BTC/USD`, set the target to `1` and create the rule. A price above the target triggers once on the first qualifying tick, not on every tick. Open **History** for the evidence and **Watch recent ticks** for the recorded market path. Delete the rule when done. The public workspace has no authentication; use a fresh, non-sensitive user ID. The opening sandbox chart is simulated even in live mode.
 
 ### Disclaimer
 
@@ -84,6 +88,8 @@ All nine levels have implementations. The table describes scope, not a claim abo
 **Boundaries.** The live queue holds 8,192 ticks and applies backpressure. History repair has a 750 ms wait budget; missing indicators cannot reliably reproduce signals during a source outage. `/status` separates provider event age from receipt-to-commit latency. Provider timestamps may be minute-aligned. The recorder, working sets and request sizes are bounded; durable alert history requires disk capacity monitoring. Run a single live engine per key for a shared budget.
 
 ## Verification
+
+**December 12, 2026:** the organizer runner with extended cases passed 51/51 checks on a separate instance of the deployed Linux binary using real Twelve Data feeds, plus 4/4 after `SIGKILL` and restart. The runner scored levels 1–3 only (25/25 before restart, 15/15 after). The public HTTPS smoke test also verified BTC/USD, ETH/USD, EUR/USD, six live studies, an AAPL backtest with earnings and RSI, and anonymous EVAL ingestion. These results do not cover the hidden tests.
 
 ```sh
 make verify           # module verification, vet, tests, smoke, demo, studies and crash recovery
